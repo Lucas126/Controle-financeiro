@@ -1,0 +1,25 @@
+# Dependências e build do Frontend (Node / Vite)
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Ambiente virtual e cache do Backend (Python / FastAPI)
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Banco de dados local e arquivos enviados
+*.db
+*.sqlite
+*.sqlite3
+uploads/
+
+# Variáveis de ambiente
+.env
+.env.local
+.env.*.local
