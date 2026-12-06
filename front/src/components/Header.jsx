@@ -1,10 +1,8 @@
 import { UserRound } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { obterUrlFotoUsuario } from "../services/usuarioService";
 
 function Header({ title = "Dashboard", subtitle = "" }) {
   const { user } = useAuth();
-  const fotoUrl = obterUrlFotoUsuario(user?.foto_url);
 
   return (
     <header className="header">
@@ -17,21 +15,9 @@ function Header({ title = "Dashboard", subtitle = "" }) {
         {user ? (
           <div className="user-name-cell">
             <div className="user-avatar">
-              {fotoUrl ? (
-                <img
-                  src={fotoUrl}
-                  alt={user.nome}
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                    borderRadius: "50%",
-                  }}
-                />
-              ) : (
-                <UserRound size={16} />
-              )}
+              <UserRound size={18} />
             </div>
+
             <span>{user.nome}</span>
           </div>
         ) : (

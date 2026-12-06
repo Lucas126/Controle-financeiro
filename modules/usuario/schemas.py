@@ -12,7 +12,6 @@ class UsuarioCreate(BaseModel):
     nome: str
     email: str
     senha: str
-    foto_url: Optional[str] = None
 
     @field_validator("nome", "email")
     @classmethod
@@ -30,8 +29,8 @@ class UsuarioCreate(BaseModel):
     @field_validator("senha")
     @classmethod
     def validar_senha(cls, valor: str) -> str:
-        if len(valor) < 4:
-            raise ValueError("A senha deve ter pelo menos 4 caracteres")
+        if len(valor) != 4:
+            raise ValueError("A senha deve ter 4 caracteres")
         return valor
 
 
@@ -49,7 +48,6 @@ class UsuarioRead(BaseModel):
     id: int
     nome: str
     email: str
-    foto_url: Optional[str] = None
 
 
 class UsuarioTotalGasto(BaseModel):

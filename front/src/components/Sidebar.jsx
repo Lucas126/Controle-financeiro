@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 
 import {
@@ -7,8 +6,6 @@ import {
   Receipt,
   Users,
   ArrowLeftRight,
-  PanelLeftClose,
-  PanelLeftOpen,
   LogOut,
   Trash2,
 } from "lucide-react";
@@ -17,9 +14,6 @@ import { useAuth } from "../context/AuthContext";
 import { deletarUsuario } from "../services/usuarioService";
 
 function Sidebar() {
-  const [expanded, setExpanded] = useState(true);
-  const [excluindo, setExcluindo] = useState(false);
-
   const navigate = useNavigate();
   const { user, logout } = useAuth();
 
@@ -36,14 +30,14 @@ function Sidebar() {
   }
 
   async function handleExcluirConta() {
-    if (!user?.id || excluindo) return;
+    if (!user?.id) return;
 
     const confirmou = window.confirm(
       "Tem certeza que deseja excluir sua conta? Essa ação não pode ser desfeita."
     );
+
     if (!confirmou) return;
 
-    setExcluindo(true);
     try {
       await deletarUsuario(user.id);
       logout();
@@ -53,36 +47,16 @@ function Sidebar() {
         err?.response?.data?.detail ||
         err?.message ||
         "Não foi possível excluir a conta.";
+
       alert(mensagem);
-    } finally {
-      setExcluindo(false);
     }
   }
 
-  function toggleSidebar() {
-    setExpanded((previous) => !previous);
-  }
-
   return (
-    <aside className={`sidebar ${expanded ? "expanded" : "collapsed"}`}>
+    <aside className="sidebar expanded">
       <div className="sidebar-header">
         <Wallet size={25} />
-
-        {expanded && <span>Finanças</span>}
-
-        <button
-          type="button"
-          className="toggle-button"
-          onClick={toggleSidebar}
-          title={expanded ? "Recolher menu" : "Expandir menu"}
-          aria-label={expanded ? "Recolher menu" : "Expandir menu"}
-        >
-          {expanded ? (
-            <PanelLeftClose size={20} />
-          ) : (
-            <PanelLeftOpen size={20} />
-          )}
-        </button>
+        <span>Finanças</span>
       </div>
 
       <nav className="sidebar-menu">
@@ -97,10 +71,9 @@ function Sidebar() {
               className={({ isActive }) =>
                 `menu-item ${isActive ? "active" : ""}`
               }
-              title={!expanded ? item.name : undefined}
             >
               <Icon size={20} />
-              {expanded && <span>{item.name}</span>}
+              <span>{item.name}</span>
             </NavLink>
           );
         })}
@@ -112,14 +85,9 @@ function Sidebar() {
             type="button"
             className="menu-item delete-account-button"
             onClick={handleExcluirConta}
-            disabled={excluindo}
-            title={!expanded ? "Excluir conta" : undefined}
-            aria-label="Excluir conta"
           >
             <Trash2 size={20} />
-            {expanded && (
-              <span>{excluindo ? "Excluindo..." : "Excluir conta"}</span>
-            )}
+            <span>Excluir conta</span>
           </button>
         )}
 
@@ -127,11 +95,9 @@ function Sidebar() {
           type="button"
           className="menu-item logout-button"
           onClick={handleLogout}
-          title={!expanded ? "Sair" : undefined}
-          aria-label="Sair"
         >
           <LogOut size={20} />
-          {expanded && <span>Sair</span>}
+          <span>Sair</span>
         </button>
       </div>
     </aside>

@@ -4,7 +4,7 @@ import {
   ReceiptText,
   Filter,
   Tag,
-  Calendar
+  Calendar,
 } from "lucide-react";
 
 import {
@@ -13,7 +13,7 @@ import {
   Pie,
   Cell,
   Tooltip,
-  Legend
+  Legend,
 } from "recharts";
 
 import { useAuth } from "../context/AuthContext";
@@ -30,7 +30,7 @@ const CORES_GRAFICO = [
   "#c6d2c7",
   "#526b5b",
   "#dce5dc",
-  "#899e8c"
+  "#899e8c",
 ];
 
 const formatarMoeda = (valor, moeda = MOEDA_BASE) => {
@@ -84,11 +84,7 @@ function extrairNumeroConvertido(resposta) {
 function extrairTaxaUnitaria(resposta) {
   if (!resposta || typeof resposta !== "object") return null;
 
-  const candidatos = [
-    resposta.taxa,
-    resposta.rate,
-    resposta.cotacao
-  ];
+  const candidatos = [resposta.taxa, resposta.rate, resposta.cotacao];
 
   for (const c of candidatos) {
     const n = Number(c);
@@ -130,12 +126,11 @@ function Dashboard() {
     try {
       const [listaDespesas, listaCategorias] = await Promise.all([
         listarDespesas(idUsuario),
-        listarCategorias(),
+        listarCategorias(idUsuario),
       ]);
 
       setDespesas(Array.isArray(listaDespesas) ? listaDespesas : []);
       setCategorias(Array.isArray(listaCategorias) ? listaCategorias : []);
-
     } catch (err) {
       const msg =
         err?.response?.data?.detail ||
@@ -143,7 +138,6 @@ function Dashboard() {
         "Erro ao carregar despesas.";
 
       setErro(msg);
-
     } finally {
       setCarregando(false);
     }
@@ -188,14 +182,14 @@ function Dashboard() {
 
             return {
               ...despesa,
-              valorBRL: null
+              valorBRL: null,
             };
           }
 
           if (valorOriginal === 0 || moedaOrigem === MOEDA_BASE) {
             return {
               ...despesa,
-              valorBRL: valorOriginal
+              valorBRL: valorOriginal,
             };
           }
 
@@ -221,7 +215,7 @@ function Dashboard() {
             if (taxa) {
               return {
                 ...despesa,
-                valorBRL: valorOriginal * taxa
+                valorBRL: valorOriginal * taxa,
               };
             }
 
@@ -238,21 +232,20 @@ function Dashboard() {
 
               return {
                 ...despesa,
-                valorBRL: null
+                valorBRL: null,
               };
             }
 
             return {
               ...despesa,
-              valorBRL: valorConvertido
+              valorBRL: valorConvertido,
             };
-
           } catch {
             houveFalha = true;
 
             return {
               ...despesa,
-              valorBRL: null
+              valorBRL: null,
             };
           }
         })
@@ -286,10 +279,10 @@ function Dashboard() {
     [categorias]
   );
 
-  const obterNomeCategoria = (categoriaId) =>
-    mapaCategorias[String(categoriaId)] || `Categoria #${categoriaId}`;
+  function obterNomeCategoria(categoriaId) {
+    return mapaCategorias[String(categoriaId)] || `Categoria #${categoriaId}`;
+  }
 
-  // Agrupa as despesas de acordo com suas categorias
   const dadosGrafico = useMemo(() => {
     const totaisPorCategoria = {};
 
@@ -301,7 +294,9 @@ function Dashboard() {
         return;
       }
 
-      const nomeCategoria = obterNomeCategoria(despesa.categoria_id);
+      const nomeCategoria =
+        mapaCategorias[String(despesa.categoria_id)] ||
+        `Categoria #${despesa.categoria_id}`;
 
       totaisPorCategoria[nomeCategoria] =
         (totaisPorCategoria[nomeCategoria] || 0) + despesa.valorBRL;
@@ -310,7 +305,7 @@ function Dashboard() {
     return Object.entries(totaisPorCategoria).map(
       ([categoria, total]) => ({
         categoria,
-        total
+        total,
       })
     );
   }, [despesasConvertidas, mapaCategorias]);
@@ -347,7 +342,6 @@ function Dashboard() {
 
   return (
     <div className="dashboard">
-
       {erro && (
         <div className="currency-error" role="alert">
           {erro}
@@ -363,7 +357,6 @@ function Dashboard() {
       {/* Indicador de despesas */}
       <section className="dashboard-stats">
         <div className="stat-card">
-
           <div className="stat-card-top">
             <span>
               {categoriaSelecionada === "TODAS"
@@ -389,20 +382,15 @@ function Dashboard() {
                     : "despesas"
                 } no filtro`}
           </p>
-
         </div>
       </section>
 
       {/* Despesas por categoria */}
       <section className="dashboard-card">
-
         <div className="card-header">
-
           <div>
             <h3>Despesas por categoria</h3>
-            <p>
-              Selecione uma categoria para filtrar os lançamentos
-            </p>
+            <p>Selecione uma categoria para filtrar os lançamentos</p>
           </div>
 
           <div
@@ -414,7 +402,7 @@ function Dashboard() {
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: "6px"
+                gap: "6px",
               }}
             >
               <Filter size={15} />
@@ -426,9 +414,7 @@ function Dashboard() {
               value={categoriaSelecionada}
               onChange={(e) => setCategoriaSelecionada(e.target.value)}
             >
-              <option value="TODAS">
-                Todas as categorias
-              </option>
+              <option value="TODAS">Todas as categorias</option>
 
               {categorias.map((categoria) => (
                 <option
@@ -440,7 +426,6 @@ function Dashboard() {
               ))}
             </select>
           </div>
-
         </div>
 
         {/* Gráfico de despesas por categoria */}
@@ -448,18 +433,14 @@ function Dashboard() {
           style={{
             width: "100%",
             height: "320px",
-            marginBottom: "25px"
+            marginBottom: "25px",
           }}
         >
           {exibindoCarregamento ? (
-            <p className="expenses-empty">
-              Carregando gráfico...
-            </p>
+            <p className="expenses-empty">Carregando gráfico...</p>
           ) : dadosGrafico.length > 0 ? (
-
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-
                 <Pie
                   data={dadosGrafico}
                   dataKey="total"
@@ -473,7 +454,6 @@ function Dashboard() {
                     `${categoria} ${(percent * 100).toFixed(1)}%`
                   }
                 >
-
                   {dadosGrafico.map((entrada, index) => (
                     <Cell
                       key={entrada.categoria}
@@ -484,21 +464,18 @@ function Dashboard() {
                       }
                     />
                   ))}
-
                 </Pie>
 
                 <Tooltip
                   formatter={(valor) => [
                     formatarMoeda(valor, MOEDA_BASE),
-                    "Total"
+                    "Total",
                   ]}
                 />
 
                 <Legend />
-
               </PieChart>
             </ResponsiveContainer>
-
           ) : (
             <p className="expenses-empty">
               Não existem despesas suficientes para gerar o gráfico.
@@ -508,9 +485,7 @@ function Dashboard() {
 
         {/* Tabela de despesas */}
         <div className="expenses-table-container">
-
           <table className="expenses-table">
-
             <thead>
               <tr>
                 <th>Descrição</th>
@@ -521,17 +496,13 @@ function Dashboard() {
             </thead>
 
             <tbody>
-
               {carregando ? (
-
                 <tr>
                   <td colSpan="4" className="expenses-empty">
                     Carregando despesas...
                   </td>
                 </tr>
-
               ) : despesasFiltradas.length > 0 ? (
-
                 despesasFiltradas.map((despesa, index) => (
                   <tr
                     key={
@@ -539,7 +510,6 @@ function Dashboard() {
                       `${despesa.descricao}-${index}`
                     }
                   >
-
                     <td className="expense-description">
                       {despesa.descricao}
                     </td>
@@ -574,28 +544,19 @@ function Dashboard() {
                         despesa.moeda
                       )}
                     </td>
-
                   </tr>
                 ))
-
               ) : (
-
                 <tr>
                   <td colSpan="4" className="expenses-empty">
                     Nenhuma despesa encontrada para {nomeCategoriaAtiva}.
                   </td>
                 </tr>
-
               )}
-
             </tbody>
-
           </table>
-
         </div>
-
       </section>
-
     </div>
   );
 }

@@ -1,7 +1,3 @@
-/* ========================================
-   1. CONFIGURAÇÕES GLOBAIS
-======================================== */
-
 :root {
   --color-white: #ffffff;
   --color-background: #f5f6f4;
@@ -40,11 +36,6 @@ select {
   min-height: 100vh;
 }
 
-
-/* ========================================
-   2. MENU LATERAL
-======================================== */
-
 .sidebar {
   height: 100vh;
   position: sticky;
@@ -56,17 +47,8 @@ select {
   flex-direction: column;
   gap: 35px;
   flex-shrink: 0;
-  transition: width 0.3s ease;
-}
-
-.sidebar.expanded {
   width: 240px;
 }
-
-.sidebar.collapsed {
-  width: 75px;
-}
-
 .sidebar-header {
   display: flex;
   align-items: center;
@@ -76,18 +58,6 @@ select {
   font-weight: bold;
   white-space: nowrap;
 }
-
-.toggle-button {
-  margin-left: auto;
-  background: none;
-  border: none;
-  color: var(--color-white);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  padding: 4px;
-}
-
 .sidebar-menu {
   display: flex;
   flex-direction: column;
@@ -110,7 +80,6 @@ select {
   white-space: nowrap;
   text-align: left;
   text-decoration: none;
-  transition: background 0.2s ease;
 }
 
 .menu-item:hover {
@@ -121,11 +90,6 @@ select {
   background: var(--color-secondary);
   color: var(--color-white);
 }
-
-.sidebar.collapsed .menu-item {
-  justify-content: center;
-}
-
 .sidebar-footer {
   margin-top: auto;
   padding: 12px;
@@ -146,11 +110,6 @@ select {
   background: var(--color-background);
   color: #dc2626;
 }
-
-
-/* ========================================
-   3. CONTEÚDO PRINCIPAL E CABEÇALHO
-======================================== */
 
 .main-content {
   flex: 1;
@@ -193,18 +152,11 @@ select {
   padding: 30px;
 }
 
-
-/* ========================================
-   4. DASHBOARD
-======================================== */
-
 .dashboard {
   display: flex;
   flex-direction: column;
   gap: 24px;
 }
-
-/* Indicadores */
 
 .dashboard-stats {
   display: grid;
@@ -242,8 +194,6 @@ select {
   font-size: 12px;
   margin-top: 7px;
 }
-
-/* Área inferior */
 
 .dashboard-content {
   display: grid;
@@ -283,8 +233,6 @@ select {
   font-size: 11px;
   white-space: nowrap;
 }
-
-/* Gráfico */
 
 .chart-container {
   display: flex;
@@ -329,8 +277,6 @@ select {
   color: var(--color-primary);
   font-weight: 500;
 }
-
-/* Despesas recentes */
 
 .recent-expenses {
   display: flex;
@@ -379,13 +325,6 @@ select {
   white-space: nowrap;
 }
 
-
-/* ========================================
-   5. ELEMENTOS COMPARTILHADOS
-======================================== */
-
-/* Resumos das páginas */
-
 .expenses-summary,
 .users-summary {
   background: var(--color-white);
@@ -432,8 +371,6 @@ select {
   margin: 0 20px;
 }
 
-/* Seções de listagem */
-
 .expenses-list-section,
 .users-list-section {
   background: var(--color-white);
@@ -441,8 +378,6 @@ select {
   border-radius: 12px;
   padding: 24px;
 }
-
-/* Barras de ferramentas */
 
 .expenses-toolbar,
 .users-toolbar {
@@ -465,8 +400,6 @@ select {
   font-size: 13px;
   color: var(--color-secondary);
 }
-
-/* Botões de cadastro e salvamento */
 
 .expense-add-button,
 .expense-save-button,
@@ -494,8 +427,6 @@ select {
   background: var(--color-hover);
 }
 
-/* Campos de pesquisa */
-
 .expenses-search,
 .users-search {
   display: flex;
@@ -519,8 +450,6 @@ select {
   color: var(--color-primary);
   font-size: 13px;
 }
-
-/* Tabelas */
 
 .expenses-table,
 .users-table {
@@ -566,8 +495,6 @@ select {
   color: var(--color-secondary) !important;
 }
 
-/* Botões de ação */
-
 .expense-action-button,
 .expense-close-button,
 .user-action-button,
@@ -596,8 +523,6 @@ select {
   background: var(--color-danger-bg);
   color: var(--color-danger);
 }
-
-/* Modais */
 
 .expense-modal-overlay,
 .user-modal-overlay {
@@ -641,8 +566,6 @@ select {
   font-size: 13px;
   color: var(--color-secondary);
 }
-
-/* Formulários */
 
 .expense-form-group,
 .user-form-group {
@@ -690,8 +613,6 @@ select {
   gap: 14px;
 }
 
-/* Ações dos modais */
-
 .expense-modal-actions,
 .user-modal-actions {
   display: flex;
@@ -715,11 +636,6 @@ select {
 .user-cancel-button:hover {
   background: #edf0ec;
 }
-
-
-/* ========================================
-   6. PÁGINA DE DESPESAS
-======================================== */
 
 .expenses-page {
   display: flex;
@@ -747,11 +663,6 @@ select {
   align-items: center;
   gap: 8px;
 }
-
-
-/* ========================================
-   7. PÁGINA DE USUÁRIOS
-======================================== */
 
 .users-page {
   display: flex;
@@ -809,11 +720,6 @@ select {
   align-items: center;
   gap: 8px;
 }
-
-
-/* ========================================
-   8. CONVERSOR DE MOEDAS
-======================================== */
 
 .currency-page {
   display: flex;
@@ -1033,11 +939,6 @@ select {
   line-height: 1.6;
 }
 
-
-/* ========================================
-   9. LOGIN E CADASTRO
-======================================== */
-
 .auth-page {
   min-height: 100vh;
   display: flex;
@@ -1169,13 +1070,6 @@ select {
   min-width: 0;
 }
 
-
-/* ========================================
-   10. RESPONSIVIDADE
-======================================== */
-
-/* Dashboard e layout */
-
 @media (max-width: 1100px) {
   .dashboard-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1208,8 +1102,6 @@ select {
     padding: 17px;
   }
 }
-
-/* Despesas e usuários */
 
 @media (max-width: 650px) {
   .expenses-summary,
@@ -1250,8 +1142,6 @@ select {
   }
 }
 
-/* Conversor */
-
 @media (max-width: 600px) {
   .currency-card {
     padding: 19px;
@@ -1271,8 +1161,6 @@ select {
     font-size: 25px;
   }
 }
-
-/* Login e cadastro */
 
 @media (max-width: 480px) {
   .auth-card {

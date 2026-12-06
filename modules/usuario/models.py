@@ -10,6 +10,5 @@ class Usuario(TimestampedTable, table=True):
     nome: str
     email: str = Field(unique=True, index=True)
     senha_hash: str
-    foto_url: Optional[str] = None
 
     despesas: List["Despesa"] = Relationship(back_populates="usuario")

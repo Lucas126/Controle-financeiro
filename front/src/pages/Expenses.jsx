@@ -17,7 +17,9 @@ import {
   listarDespesas,
 } from "../services/despesaService";
 import {
+  atualizarCategoria,
   criarCategoria,
+  excluirCategoria,
   listarCategorias,
 } from "../services/categoriaService";
 import { converterMoeda } from "../services/cambioService";
@@ -102,6 +104,10 @@ function Expenses() {
 
   const [novaCategoriaNome, setNovaCategoriaNome] = useState("");
   const [criandoCategoria, setCriandoCategoria] = useState(false);
+  const [excluindoCategoria, setExcluindoCategoria] = useState(false);
+
+  const [editandoCategoriaNome, setEditandoCategoriaNome] = useState("");
+  const [salvandoCategoriaNome, setSalvandoCategoriaNome] = useState(false);
 
   async function carregarTudo(idUsuario) {
     setCarregando(true);
@@ -109,7 +115,7 @@ function Expenses() {
     try {
       const [listaDespesas, listaCategorias] = await Promise.all([
         listarDespesas(idUsuario),
-        listarCategorias(),
+        listarCategorias(idUsuario),
       ]);
       setDespesas(Array.isArray(listaDespesas) ? listaDespesas : []);
       setCategorias(Array.isArray(listaCategorias) ? listaCategorias : []);
@@ -206,6 +212,31 @@ function Expenses() {
     categorias.map((c) => [String(c.id), c.nome])
   );
 
+  const categoriaSelecionadaTemDespesa = despesas.some(
+    (despesa) =>
+      Number(despesa.categoria_id) === Number(formulario.categoria_id)
+  );
+
+  useEffect(() => {
+    if (!modalAberto) return;
+
+    if (
+      !formulario.categoria_id &&
+      categorias.length > 0 &&
+      despesaEditando === null
+    ) {
+      setFormulario((anterior) => ({
+        ...anterior,
+        categoria_id: String(categorias[0].id),
+      }));
+    }
+
+    const encontrada = categorias.find(
+      (c) => String(c.id) === String(formulario.categoria_id)
+    );
+    setEditandoCategoriaNome(encontrada ? encontrada.nome : "");
+  }, [modalAberto, formulario.categoria_id, categorias, despesaEditando]);
+
   const despesasFiltradas = despesas.filter((despesa) => {
     const nomeCat = (
       mapaCategorias[String(despesa.categoria_id)] || ""
@@ -227,6 +258,7 @@ function Expenses() {
     setModalAberto(false);
     setDespesaEditando(null);
     setNovaCategoriaNome("");
+    setEditandoCategoriaNome("");
     setFormulario({ ...formularioInicial });
   }
 
@@ -265,10 +297,18 @@ function Expenses() {
     const nomeLimpo = novaCategoriaNome.trim();
     if (!nomeLimpo) return;
 
+    if (!usuarioId) {
+      setErro("Usuário não identificado para criar a categoria.");
+      return;
+    }
+
     setCriandoCategoria(true);
     setErro("");
     try {
-      const criada = await criarCategoria({ nome: nomeLimpo });
+      const criada = await criarCategoria({
+        nome: nomeLimpo,
+        usuario_id: usuarioId,
+      });
       setCategorias((anteriores) => [...anteriores, criada]);
       setFormulario((anterior) => ({
         ...anterior,
@@ -283,6 +323,116 @@ function Expenses() {
       setErro(msg);
     } finally {
       setCriandoCategoria(false);
+    }
+  }
+
+  async function handleRenomearCategoria() {
+    const categoriaIdSelecionada = formulario.categoria_id;
+    const nomeLimpo = editandoCategoriaNome.trim();
+    if (!categoriaIdSelecionada || !nomeLimpo) return;
+
+    if (!usuarioId) {
+      setErro("Usuário não identificado para renomear a categoria.");
+      return;
+    }
+
+    const categoriaAtual = categorias.find(
+      (c) => String(c.id) === String(categoriaIdSelecionada)
+    );
+
+    setSalvandoCategoriaNome(true);
+    setErro("");
+    try {
+      const atualizada = await atualizarCategoria(
+        categoriaIdSelecionada,
+        {
+          nome: nomeLimpo,
+          limite_mensal: categoriaAtual?.limite_mensal ?? null,
+          usuario_id: usuarioId,
+        },
+        usuarioId
+      );
+
+      setCategorias((anteriores) =>
+        anteriores.map((c) =>
+          String(c.id) === String(categoriaIdSelecionada)
+            ? { ...c, ...atualizada, nome: atualizada?.nome || nomeLimpo }
+            : c
+        )
+      );
+    } catch (err) {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.message ||
+        "Não foi possível renomear a categoria.";
+      setErro(msg);
+    } finally {
+      setSalvandoCategoriaNome(false);
+    }
+  }
+
+  function removerCategoriaDoEstadoLocal(categoriaIdSelecionada) {
+    const restantes = categorias.filter(
+      (c) => String(c.id) !== String(categoriaIdSelecionada)
+    );
+    const proximoId = restantes.length > 0 ? String(restantes[0].id) : "";
+
+    setCategorias(restantes);
+    setFormulario((anterior) => ({
+      ...anterior,
+      categoria_id:
+        String(anterior.categoria_id) === String(categoriaIdSelecionada)
+          ? proximoId
+          : anterior.categoria_id,
+    }));
+  }
+
+  async function handleExcluirCategoria() {
+    const categoriaIdSelecionada = formulario.categoria_id;
+    if (!categoriaIdSelecionada) return;
+
+    if (!usuarioId) {
+      setErro("Usuário não identificado para remover a categoria.");
+      return;
+    }
+
+    const temDespesaVinculada = despesas.some(
+      (despesa) =>
+        Number(despesa.categoria_id) === Number(categoriaIdSelecionada)
+    );
+    if (temDespesaVinculada) {
+      setErro(
+        "Apague primeiro as despesas dessa categoria antes de excluí-la."
+      );
+      return;
+    }
+
+    const nomeCategoria =
+      mapaCategorias[String(categoriaIdSelecionada)] || "esta categoria";
+
+    const confirmar = window.confirm(
+      `Deseja realmente apagar a categoria "${nomeCategoria}" para o seu usuário?`
+    );
+    if (!confirmar) return;
+
+    setExcluindoCategoria(true);
+    setErro("");
+    try {
+      await excluirCategoria(categoriaIdSelecionada, usuarioId);
+      removerCategoriaDoEstadoLocal(categoriaIdSelecionada);
+    } catch (err) {
+      const status = err?.response?.status;
+      if (status === 404) {
+        removerCategoriaDoEstadoLocal(categoriaIdSelecionada);
+      }
+
+      const msg =
+        err?.response?.data?.detail ||
+        err?.message ||
+        "Não foi possível apagar a categoria.";
+      setErro(msg);
+    } finally {
+      setExcluindoCategoria(false);
     }
   }
 
@@ -562,21 +712,72 @@ function Expenses() {
 
               <div className="expense-form-group">
                 <label htmlFor="categoria_id">Categoria</label>
-                <select
-                  id="categoria_id"
-                  name="categoria_id"
-                  value={formulario.categoria_id}
-                  onChange={atualizarFormulario}
-                  required
-                >
-                  <option value="">Selecione uma categoria</option>
-                  {categorias.map((categoria) => (
-                    <option key={categoria.id} value={categoria.id}>
-                      {categoria.nome}
-                    </option>
-                  ))}
-                </select>
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  <select
+                    id="categoria_id"
+                    name="categoria_id"
+                    value={formulario.categoria_id}
+                    onChange={atualizarFormulario}
+                    required
+                    style={{ flex: 1 }}
+                  >
+                    <option value="">Selecione uma categoria</option>
+                    {categorias.map((categoria) => (
+                      <option key={categoria.id} value={categoria.id}>
+                        {categoria.nome}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    className="expense-cancel-button"
+                    style={{ color: "#dc2626", borderColor: "#fecaca" }}
+                    disabled={
+                      !formulario.categoria_id ||
+                      excluindoCategoria ||
+                      categoriaSelecionadaTemDespesa
+                    }
+                    onClick={handleExcluirCategoria}
+                    title={
+                      categoriaSelecionadaTemDespesa
+                        ? "Categoria possui despesas vinculadas"
+                        : "Apagar categoria selecionada"
+                    }
+                    aria-label="Apagar categoria selecionada"
+                  >
+                    <Trash2 size={16} />
+                    {excluindoCategoria ? "Apagando..." : "Apagar"}
+                  </button>
+                </div>
               </div>
+
+              {formulario.categoria_id && (
+                <div className="expense-form-group">
+                  <label htmlFor="renomearCategoria">
+                    Renomear categoria selecionada
+                  </label>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <input
+                      id="renomearCategoria"
+                      type="text"
+                      placeholder="Novo nome da categoria"
+                      value={editandoCategoriaNome}
+                      onChange={(e) => setEditandoCategoriaNome(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="expense-cancel-button"
+                      disabled={
+                        salvandoCategoriaNome || !editandoCategoriaNome.trim()
+                      }
+                      onClick={handleRenomearCategoria}
+                    >
+                      {salvandoCategoriaNome ? "Salvando..." : "Salvar nome"}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="expense-form-group">
                 <label htmlFor="novaCategoria">

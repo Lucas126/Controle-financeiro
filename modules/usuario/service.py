@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import List
 from uuid import uuid4
 
-from fastapi import HTTPException, UploadFile, status
+from fastapi import HTTPException, status
 from sqlmodel import Session, select
 
 from modules.usuario.models import Usuario
@@ -13,9 +13,6 @@ from modules.usuario.schemas import (
     UsuarioTotalGasto,
     UsuarioUpdate,
 )
-
-UPLOAD_DIR = Path("uploads/usuarios")
-EXTENSOES_PERMITIDAS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
 def gerar_hash_senha(senha: str) -> str:
@@ -167,32 +164,6 @@ def atualizar_usuario(
             )
         usuario.senha_hash = gerar_hash_senha(dados.senha)
 
-    session.add(usuario)
-    session.commit()
-    session.refresh(usuario)
-    return usuario
-
-
-async def salvar_foto_usuario(
-    session: Session, usuario_id: int, arquivo: UploadFile
-) -> Usuario:
-    usuario = buscar_usuario(session, usuario_id)
-
-    extensao = Path(arquivo.filename or "").suffix.lower()
-    if extensao not in EXTENSOES_PERMITIDAS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Formato de imagem inválido. Use JPG, JPEG, PNG ou WEBP.",
-        )
-
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    nome_arquivo = f"{usuario_id}_{uuid4().hex}{extensao}"
-    caminho_arquivo = UPLOAD_DIR / nome_arquivo
-
-    conteudo = await arquivo.read()
-    caminho_arquivo.write_bytes(conteudo)
-
-    usuario.foto_url = f"/uploads/usuarios/{nome_arquivo}"
     session.add(usuario)
     session.commit()
     session.refresh(usuario)

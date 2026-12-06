@@ -1,5 +1,5 @@
 from typing import List
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, status
 from sqlmodel import Session
 
 from database import get_session
@@ -19,7 +19,6 @@ from modules.usuario.service import (
     listar_resumo_gastos_usuarios,
     listar_usuarios,
     obter_total_gasto_usuario,
-    salvar_foto_usuario,
 )
 
 router = APIRouter(prefix="/usuarios", tags=["Usuários"])
@@ -64,15 +63,6 @@ def rota_atualizar_usuario(
     session: Session = Depends(get_session),
 ):
     return atualizar_usuario(session, usuario_id, dados)
-
-
-@router.post("/{usuario_id}/foto", response_model=UsuarioRead)
-async def rota_upload_foto(
-    usuario_id: int,
-    arquivo: UploadFile = File(...),
-    session: Session = Depends(get_session),
-):
-    return await salvar_foto_usuario(session, usuario_id, arquivo)
 
 
 @router.delete("/{usuario_id}", status_code=status.HTTP_204_NO_CONTENT)

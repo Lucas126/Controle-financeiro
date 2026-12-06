@@ -10,14 +10,34 @@ from modules.despesa.models import Despesa
 from modules.usuario.models import Usuario
 
 
-def _calcular_gasto_categoria(
-    session: Session, categoria: Categoria, usuario_id: Optional[int] = None
-) -> CategoriaGasto:
-    stmt = select(Despesa).where(Despesa.categoria_id == categoria.id)
-    if usuario_id is not None:
-        stmt = stmt.where(Despesa.usuario_id == usuario_id)
+def _validar_usuario_existe(session: Session, usuario_id: int) -> Usuario:
+    usuario = session.get(Usuario, usuario_id)
+    if not usuario:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    return usuario
 
-    despesas = session.exec(stmt).all()
+
+def _resolver_usuario_id(
+    usuario_id: Optional[int], dados_usuario_id: Optional[int] = None
+) -> int:
+    uid = usuario_id if usuario_id is not None else dados_usuario_id
+    if uid is None:
+        raise HTTPException(
+            status_code=400,
+            detail="É obrigatório informar o usuario_id",
+        )
+    return uid
+
+
+def _calcular_gasto_categoria(
+    session: Session, categoria: Categoria, usuario_id: int
+) -> CategoriaGasto:
+    despesas = session.exec(
+        select(Despesa).where(
+            Despesa.categoria_id == categoria.id,
+            Despesa.usuario_id == usuario_id,
+        )
+    ).all()
     total = round(sum(item.valor for item in despesas), 2)
 
     return CategoriaGasto(
@@ -30,16 +50,29 @@ def _calcular_gasto_categoria(
     )
 
 
-def criar_categoria(session: Session, dados: CategoriaCreate) -> Categoria:
-    existente = session.exec(
-        select(Categoria).where(Categoria.nome.ilike(dados.nome))
+def criar_categoria(
+    session: Session, dados: CategoriaCreate, usuario_id: Optional[int] = None
+) -> Categoria:
+    uid = _resolver_usuario_id(usuario_id, dados.usuario_id)
+    _validar_usuario_existe(session, uid)
+
+    duplicada = session.exec(
+        select(Categoria).where(
+            Categoria.usuario_id == uid,
+            Categoria.nome.ilike(dados.nome),
+        )
     ).first()
-    if existente:
+    if duplicada:
         raise HTTPException(
-            status_code=400, detail="Já existe uma categoria com esse nome"
+            status_code=400,
+            detail="Você já possui essa categoria cadastrada",
         )
 
-    cat = Categoria(nome=dados.nome, limite_mensal=dados.limite_mensal)
+    cat = Categoria(
+        nome=dados.nome,
+        limite_mensal=dados.limite_mensal,
+        usuario_id=uid,
+    )
     try:
         session.add(cat)
         session.commit()
@@ -47,36 +80,60 @@ def criar_categoria(session: Session, dados: CategoriaCreate) -> Categoria:
     except IntegrityError:
         session.rollback()
         raise HTTPException(
-            status_code=400, detail="Já existe uma categoria com esse nome"
+            status_code=400,
+            detail="Já existe uma categoria com esse nome para este usuário",
         )
+
     return cat
 
 
-def listar_categorias(session: Session) -> List[Categoria]:
-    return session.exec(select(Categoria)).all()
+def listar_categorias(
+    session: Session, usuario_id: Optional[int] = None
+) -> List[Categoria]:
+    uid = _resolver_usuario_id(usuario_id)
+    _validar_usuario_existe(session, uid)
+
+    return session.exec(
+        select(Categoria).where(Categoria.usuario_id == uid)
+    ).all()
 
 
-def buscar_categoria(session: Session, categoria_id: int) -> Categoria:
+def buscar_categoria(
+    session: Session, categoria_id: int, usuario_id: Optional[int] = None
+) -> Categoria:
+    uid = _resolver_usuario_id(usuario_id)
+    _validar_usuario_existe(session, uid)
+
     cat = session.get(Categoria, categoria_id)
-    if not cat:
-        raise HTTPException(status_code=404, detail="Categoria não encontrada")
+    if not cat or cat.usuario_id != uid:
+        raise HTTPException(
+            status_code=404,
+            detail="Categoria não encontrada para este usuário",
+        )
+
     return cat
 
 
 def atualizar_categoria(
-    session: Session, categoria_id: int, dados: CategoriaCreate
+    session: Session,
+    categoria_id: int,
+    dados: CategoriaCreate,
+    usuario_id: Optional[int] = None,
 ) -> Categoria:
-    cat = buscar_categoria(session, categoria_id)
+    uid = _resolver_usuario_id(usuario_id, dados.usuario_id)
+    cat = buscar_categoria(session, categoria_id, usuario_id=uid)
 
     duplicada = session.exec(
         select(Categoria).where(
+            Categoria.usuario_id == uid,
             Categoria.nome.ilike(dados.nome),
             Categoria.id != categoria_id,
         )
     ).first()
     if duplicada:
         raise HTTPException(
-            status_code=400, detail="Já existe uma categoria com esse nome"
+            status_code=400,
+            detail="Já existe uma categoria com esse nome para este usuário",
         )
 
     cat.nome = dados.nome
@@ -89,13 +146,30 @@ def atualizar_categoria(
     except IntegrityError:
         session.rollback()
         raise HTTPException(
-            status_code=400, detail="Já existe uma categoria com esse nome"
+            status_code=400,
+            detail="Já existe uma categoria com esse nome para este usuário",
         )
     return cat
 
 
-def deletar_categoria(session: Session, categoria_id: int) -> dict:
-    cat = buscar_categoria(session, categoria_id)
+def deletar_categoria(
+    session: Session, categoria_id: int, usuario_id: Optional[int] = None
+) -> dict:
+    uid = _resolver_usuario_id(usuario_id)
+    cat = buscar_categoria(session, categoria_id, usuario_id=uid)
+
+    possui_despesa = session.exec(
+        select(Despesa).where(
+            Despesa.categoria_id == categoria_id,
+            Despesa.usuario_id == uid,
+        )
+    ).first()
+    if possui_despesa:
+        raise HTTPException(
+            status_code=400,
+            detail="Apague primeiro as despesas dessa categoria antes de excluí-la.",
+        )
+
     session.delete(cat)
     session.commit()
     return {"ok": True}
@@ -104,12 +178,10 @@ def deletar_categoria(session: Session, categoria_id: int) -> dict:
 def listar_gastos_por_categoria(
     session: Session, usuario_id: Optional[int] = None
 ) -> List[CategoriaGasto]:
-    if usuario_id is not None and not session.get(Usuario, usuario_id):
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
-
-    categorias = listar_categorias(session)
+    uid = _resolver_usuario_id(usuario_id)
+    categorias = listar_categorias(session, usuario_id=uid)
     return [
-        _calcular_gasto_categoria(session, cat, usuario_id=usuario_id)
+        _calcular_gasto_categoria(session, cat, usuario_id=uid)
         for cat in categorias
     ]
 
@@ -117,7 +189,6 @@ def listar_gastos_por_categoria(
 def obter_gasto_categoria(
     session: Session, categoria_id: int, usuario_id: Optional[int] = None
 ) -> CategoriaGasto:
-    categoria = buscar_categoria(session, categoria_id)
-    if usuario_id is not None and not session.get(Usuario, usuario_id):
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
-    return _calcular_gasto_categoria(session, categoria, usuario_id=usuario_id)
+    uid = _resolver_usuario_id(usuario_id)
+    categoria = buscar_categoria(session, categoria_id, usuario_id=uid)
+    return _calcular_gasto_categoria(session, categoria, usuario_id=uid)
