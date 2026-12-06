@@ -1,328 +1,601 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
 import {
-  PieChart as RechartsPieChart,
+  ReceiptText,
+  Filter,
+  Tag,
+  Calendar
+} from "lucide-react";
+
+import {
+  ResponsiveContainer,
+  PieChart,
   Pie,
   Cell,
   Tooltip,
-  ResponsiveContainer,
+  Legend
 } from "recharts";
-
-import {
-  Wallet,
-  ReceiptText,
-  House,
-  ChartNoAxesCombined,
-} from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
 import { listarDespesas } from "../services/despesaService";
-import {
-  listarCategorias,
-  listarGastosPorCategoria,
-} from "../services/categoriaService";
-import { listarUsuarios } from "../services/usuarioService";
+import { listarCategorias } from "../services/categoriaService";
+import { converterMoeda } from "../services/cambioService";
 
-const PALETA_CORES = [
-  "#253B32",
-  "#78917F",
-  "#B7C9B9",
-  "#DCE6DD",
-  "#4A6B5C",
-  "#96AE9D",
+const MOEDA_BASE = "BRL";
+
+const CORES_GRAFICO = [
+  "#253b32",
+  "#78917f",
+  "#a8b9aa",
+  "#c6d2c7",
+  "#526b5b",
+  "#dce5dc",
+  "#899e8c"
 ];
 
-const formatarMoeda = (valor, moeda = "BRL") => {
+const formatarMoeda = (valor, moeda = MOEDA_BASE) => {
   try {
     return new Intl.NumberFormat("pt-BR", {
       style: "currency",
-      currency: moeda || "BRL",
+      currency: moeda || MOEDA_BASE,
     }).format(Number(valor || 0));
   } catch {
-    return `${moeda || "BRL"} ${Number(valor || 0).toFixed(2)}`;
+    return `${moeda || MOEDA_BASE} ${Number(valor || 0).toFixed(2)}`;
   }
 };
 
 function formatarData(data) {
   if (!data) return "-";
-  const partes = String(data).split("-");
+
+  const partes = String(data).slice(0, 10).split("-");
+
   if (partes.length !== 3) return data;
+
   const [ano, mes, dia] = partes;
+
   return `${dia}/${mes}/${ano}`;
+}
+
+function extrairNumeroConvertido(resposta) {
+  if (typeof resposta === "number" && Number.isFinite(resposta)) {
+    return resposta;
+  }
+
+  if (resposta && typeof resposta === "object") {
+    const candidatos = [
+      resposta.valorConvertido,
+      resposta.valor_convertido,
+      resposta.converted,
+      resposta.result,
+      resposta.amount,
+      resposta.valor,
+    ];
+
+    for (const c of candidatos) {
+      const n = Number(c);
+
+      if (Number.isFinite(n)) return n;
+    }
+  }
+
+  return null;
+}
+
+function extrairTaxaUnitaria(resposta) {
+  if (!resposta || typeof resposta !== "object") return null;
+
+  const candidatos = [
+    resposta.taxa,
+    resposta.rate,
+    resposta.cotacao
+  ];
+
+  for (const c of candidatos) {
+    const n = Number(c);
+
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+
+  return null;
 }
 
 function Dashboard() {
   const { user } = useAuth();
 
-  const [despesas, setDespesas] = useState([]);
-  const [categorias, setCategorias] = useState([]);
-  const [gastosCategorias, setGastosCategorias] = useState([]);
-  const [usuarios, setUsuarios] = useState([]);
-  const [filtroUsuarioId, setFiltroUsuarioId] = useState(
-    user?.id ? String(user.id) : ""
-  );
-  const [carregando, setCarregando] = useState(true);
-  const [erro, setErro] = useState("");
+  const usuarioId = user?.id ? Number(user.id) : null;
 
-  async function carregarDashboard(usuarioIdSelecionado) {
+  const [despesas, setDespesas] = useState([]);
+  const [despesasConvertidas, setDespesasConvertidas] = useState([]);
+  const [categorias, setCategorias] = useState([]);
+  const [categoriaSelecionada, setCategoriaSelecionada] = useState("TODAS");
+  const [carregando, setCarregando] = useState(true);
+  const [calculandoTotais, setCalculandoTotais] = useState(false);
+  const [erro, setErro] = useState("");
+  const [erroConversao, setErroConversao] = useState("");
+
+  async function carregarDados(idUsuario) {
+    if (!idUsuario) {
+      setDespesas([]);
+      setDespesasConvertidas([]);
+      setCategorias([]);
+      setErro("");
+      setErroConversao("");
+      setCarregando(false);
+      return;
+    }
+
     setCarregando(true);
     setErro("");
-    const idNumerico = usuarioIdSelecionado
-      ? Number(usuarioIdSelecionado)
-      : null;
 
     try {
-      const [listaDespesas, listaCategorias, resumoCats, listaUsuarios] =
-        await Promise.all([
-          listarDespesas(idNumerico),
-          listarCategorias(),
-          listarGastosPorCategoria(idNumerico),
-          listarUsuarios(),
-        ]);
+      const [listaDespesas, listaCategorias] = await Promise.all([
+        listarDespesas(idUsuario),
+        listarCategorias(),
+      ]);
 
-      setDespesas(listaDespesas);
-      setCategorias(listaCategorias);
-      setGastosCategorias(resumoCats);
-      setUsuarios(listaUsuarios);
+      setDespesas(Array.isArray(listaDespesas) ? listaDespesas : []);
+      setCategorias(Array.isArray(listaCategorias) ? listaCategorias : []);
+
     } catch (err) {
       const msg =
         err?.response?.data?.detail ||
         err?.message ||
-        "Erro ao carregar dados do dashboard.";
+        "Erro ao carregar despesas.";
+
       setErro(msg);
+
     } finally {
       setCarregando(false);
     }
   }
 
   useEffect(() => {
-    carregarDashboard(filtroUsuarioId);
-  }, [filtroUsuarioId]);
+    carregarDados(usuarioId);
+  }, [usuarioId]);
 
-  const mapaCategorias = Object.fromEntries(
-    categorias.map((c) => [c.id, c.nome])
+  useEffect(() => {
+    let ativo = true;
+
+    async function converterDespesasParaBRL() {
+      if (!Array.isArray(despesas) || despesas.length === 0) {
+        if (ativo) {
+          setDespesasConvertidas([]);
+          setErroConversao("");
+          setCalculandoTotais(false);
+        }
+
+        return;
+      }
+
+      if (ativo) {
+        setCalculandoTotais(true);
+        setErroConversao("");
+      }
+
+      const cacheTaxas = new Map();
+      let houveFalha = false;
+
+      const itensProcessados = await Promise.all(
+        despesas.map(async (despesa) => {
+          const valorOriginal = Number(despesa.valor ?? 0);
+
+          const moedaOrigem = String(
+            despesa.moeda || MOEDA_BASE
+          ).toUpperCase();
+
+          if (!Number.isFinite(valorOriginal)) {
+            houveFalha = true;
+
+            return {
+              ...despesa,
+              valorBRL: null
+            };
+          }
+
+          if (valorOriginal === 0 || moedaOrigem === MOEDA_BASE) {
+            return {
+              ...despesa,
+              valorBRL: valorOriginal
+            };
+          }
+
+          const chaveCache = `${moedaOrigem}_${MOEDA_BASE}`;
+
+          try {
+            let taxa = cacheTaxas.get(chaveCache);
+
+            if (taxa === undefined) {
+              const cotacaoUnitaria = await converterMoeda(
+                1,
+                moedaOrigem,
+                MOEDA_BASE
+              );
+
+              taxa = extrairTaxaUnitaria(cotacaoUnitaria);
+
+              if (taxa) {
+                cacheTaxas.set(chaveCache, taxa);
+              }
+            }
+
+            if (taxa) {
+              return {
+                ...despesa,
+                valorBRL: valorOriginal * taxa
+              };
+            }
+
+            const convertido = await converterMoeda(
+              valorOriginal,
+              moedaOrigem,
+              MOEDA_BASE
+            );
+
+            const valorConvertido = extrairNumeroConvertido(convertido);
+
+            if (valorConvertido === null) {
+              houveFalha = true;
+
+              return {
+                ...despesa,
+                valorBRL: null
+              };
+            }
+
+            return {
+              ...despesa,
+              valorBRL: valorConvertido
+            };
+
+          } catch {
+            houveFalha = true;
+
+            return {
+              ...despesa,
+              valorBRL: null
+            };
+          }
+        })
+      );
+
+      if (ativo) {
+        setDespesasConvertidas(itensProcessados);
+
+        setErroConversao(
+          houveFalha
+            ? "Não foi possível converter uma ou mais despesas estrangeiras para BRL. Elas foram desconsideradas do total."
+            : ""
+        );
+
+        setCalculandoTotais(false);
+      }
+    }
+
+    converterDespesasParaBRL();
+
+    return () => {
+      ativo = false;
+    };
+  }, [despesas]);
+
+  const mapaCategorias = useMemo(
+    () =>
+      Object.fromEntries(
+        categorias.map((c) => [String(c.id), c.nome])
+      ),
+    [categorias]
   );
 
-  const dadosCategorias = gastosCategorias
-    .filter((item) => Number(item.total_gasto || 0) > 0)
-    .map((item, indice) => ({
-      id: item.categoria_id,
-      nome: item.nome,
-      valor: Number(item.total_gasto || 0),
-      quantidade: Number(item.quantidade_despesas || 0),
-      cor: PALETA_CORES[indice % PALETA_CORES.length],
-    }));
+  const obterNomeCategoria = (categoriaId) =>
+    mapaCategorias[String(categoriaId)] || `Categoria #${categoriaId}`;
 
-  const totalDespesas = despesas.reduce(
-    (total, item) => total + Number(item.valor || 0),
-    0
+  // Agrupa as despesas de acordo com suas categorias
+  const dadosGrafico = useMemo(() => {
+    const totaisPorCategoria = {};
+
+    despesasConvertidas.forEach((despesa) => {
+      if (
+        typeof despesa.valorBRL !== "number" ||
+        !Number.isFinite(despesa.valorBRL)
+      ) {
+        return;
+      }
+
+      const nomeCategoria = obterNomeCategoria(despesa.categoria_id);
+
+      totaisPorCategoria[nomeCategoria] =
+        (totaisPorCategoria[nomeCategoria] || 0) + despesa.valorBRL;
+    });
+
+    return Object.entries(totaisPorCategoria).map(
+      ([categoria, total]) => ({
+        categoria,
+        total
+      })
+    );
+  }, [despesasConvertidas, mapaCategorias]);
+
+  const despesasFiltradas = useMemo(() => {
+    if (categoriaSelecionada === "TODAS") {
+      return despesasConvertidas;
+    }
+
+    return despesasConvertidas.filter(
+      (despesa) =>
+        String(despesa.categoria_id) === String(categoriaSelecionada)
+    );
+  }, [despesasConvertidas, categoriaSelecionada]);
+
+  const totalFiltradoBRL = useMemo(
+    () =>
+      despesasFiltradas.reduce(
+        (acc, despesa) =>
+          typeof despesa.valorBRL === "number"
+            ? acc + despesa.valorBRL
+            : acc,
+        0
+      ),
+    [despesasFiltradas]
   );
 
-  const quantidadeDespesas = despesas.length;
+  const nomeCategoriaAtiva =
+    categoriaSelecionada === "TODAS"
+      ? "Todas as categorias"
+      : obterNomeCategoria(categoriaSelecionada);
 
-  const maiorCategoria =
-    dadosCategorias.length > 0
-      ? dadosCategorias.reduce(
-          (maior, atual) => (atual.valor > maior.valor ? atual : maior),
-          dadosCategorias[0]
-        )
-      : null;
-
-  const mediaDespesas =
-    quantidadeDespesas > 0 ? totalDespesas / quantidadeDespesas : 0;
-
-  const despesasRecentes = [...despesas]
-    .sort(
-      (a, b) =>
-        String(b.data).localeCompare(String(a.data)) || b.id - a.id
-    )
-    .slice(0, 5);
-
-  const indicadores = [
-    {
-      titulo: "Total de despesas",
-      valor: formatarMoeda(totalDespesas),
-      descricao: filtroUsuarioId ? "Usuário selecionado" : "Todos os usuários",
-      icone: Wallet,
-    },
-    {
-      titulo: "Quantidade de despesas",
-      valor: quantidadeDespesas,
-      descricao: "Lançamentos registrados",
-      icone: ReceiptText,
-    },
-    {
-      titulo: "Maior categoria",
-      valor: maiorCategoria?.nome ?? "Nenhuma",
-      descricao: formatarMoeda(maiorCategoria?.valor ?? 0),
-      icone: House,
-    },
-    {
-      titulo: "Média por despesa",
-      valor: formatarMoeda(mediaDespesas),
-      descricao: "Valor médio por item",
-      icone: ChartNoAxesCombined,
-    },
-  ];
+  const exibindoCarregamento = carregando || calculandoTotais;
 
   return (
     <div className="dashboard">
-      {erro && <div className="currency-error">{erro}</div>}
 
-      {usuarios.length > 0 && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            gap: "10px",
-          }}
-        >
-          <label
-            htmlFor="filtro-usuario-dashboard"
-            style={{ fontSize: "13px", color: "var(--color-muted)" }}
-          >
-            Filtrar por usuário:
-          </label>
-          <select
-            id="filtro-usuario-dashboard"
-            value={filtroUsuarioId}
-            onChange={(e) => setFiltroUsuarioId(e.target.value)}
-            style={{
-              height: "38px",
-              padding: "0 12px",
-              borderRadius: "8px",
-              border: "1px solid var(--color-border)",
-              background: "var(--color-white)",
-              color: "var(--color-primary)",
-              fontSize: "13px",
-            }}
-          >
-            <option value="">Todos os usuários</option>
-            {usuarios.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.nome}
-              </option>
-            ))}
-          </select>
+      {erro && (
+        <div className="currency-error" role="alert">
+          {erro}
         </div>
       )}
 
+      {!erro && erroConversao && (
+        <div className="currency-error" role="alert">
+          {erroConversao}
+        </div>
+      )}
+
+      {/* Indicador de despesas */}
       <section className="dashboard-stats">
-        {indicadores.map((item) => {
-          const Icon = item.icone;
+        <div className="stat-card">
 
-          return (
-            <div className="stat-card" key={item.titulo}>
-              <div className="stat-card-top">
-                <span>{item.titulo}</span>
-                <Icon size={20} />
-              </div>
-
-              <h2>{carregando ? "..." : item.valor}</h2>
-
-              <p>{item.descricao}</p>
-            </div>
-          );
-        })}
-      </section>
-
-      <section className="dashboard-content">
-        <div className="dashboard-card">
-          <div className="card-header">
-            <div>
-              <h3>Despesas por categoria</h3>
-              <p>Distribuição dos gastos registrados</p>
-            </div>
-
-            <span className="period-label">
-              {filtroUsuarioId ? "Filtrado" : "Geral"}
+          <div className="stat-card-top">
+            <span>
+              {categoriaSelecionada === "TODAS"
+                ? "Gasto total (em BRL)"
+                : `Total em ${nomeCategoriaAtiva} (em BRL)`}
             </span>
+
+            <ReceiptText size={20} />
           </div>
 
-          {dadosCategorias.length > 0 ? (
-            <div className="chart-container">
-              <div className="chart-visual">
-                <ResponsiveContainer width="100%" height="100%">
-                  <RechartsPieChart>
-                    <Pie
-                      data={dadosCategorias}
-                      dataKey="valor"
-                      nameKey="nome"
-                      innerRadius="62%"
-                      outerRadius="85%"
-                      paddingAngle={3}
-                      stroke="none"
-                    >
-                      {dadosCategorias.map((item) => (
-                        <Cell key={item.nome} fill={item.cor} />
-                      ))}
-                    </Pie>
+          <h2>
+            {exibindoCarregamento
+              ? "..."
+              : formatarMoeda(totalFiltradoBRL, MOEDA_BASE)}
+          </h2>
 
-                    <Tooltip formatter={(valor) => formatarMoeda(valor)} />
-                  </RechartsPieChart>
-                </ResponsiveContainer>
-              </div>
+          <p>
+            {carregando
+              ? "Carregando..."
+              : `${despesasFiltradas.length} ${
+                  despesasFiltradas.length === 1
+                    ? "despesa"
+                    : "despesas"
+                } no filtro`}
+          </p>
 
-              <div className="chart-legend">
-                {dadosCategorias.map((item) => (
-                  <div className="legend-item" key={item.nome}>
-                    <span
-                      className="legend-color"
-                      style={{ backgroundColor: item.cor }}
+        </div>
+      </section>
+
+      {/* Despesas por categoria */}
+      <section className="dashboard-card">
+
+        <div className="card-header">
+
+          <div>
+            <h3>Despesas por categoria</h3>
+            <p>
+              Selecione uma categoria para filtrar os lançamentos
+            </p>
+          </div>
+
+          <div
+            className="expense-form-group"
+            style={{ minWidth: "220px", margin: 0 }}
+          >
+            <label
+              htmlFor="filtro-categoria-dashboard"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px"
+              }}
+            >
+              <Filter size={15} />
+              Categoria
+            </label>
+
+            <select
+              id="filtro-categoria-dashboard"
+              value={categoriaSelecionada}
+              onChange={(e) => setCategoriaSelecionada(e.target.value)}
+            >
+              <option value="TODAS">
+                Todas as categorias
+              </option>
+
+              {categorias.map((categoria) => (
+                <option
+                  key={categoria.id}
+                  value={String(categoria.id)}
+                >
+                  {categoria.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+
+        </div>
+
+        {/* Gráfico de despesas por categoria */}
+        <div
+          style={{
+            width: "100%",
+            height: "320px",
+            marginBottom: "25px"
+          }}
+        >
+          {exibindoCarregamento ? (
+            <p className="expenses-empty">
+              Carregando gráfico...
+            </p>
+          ) : dadosGrafico.length > 0 ? (
+
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+
+                <Pie
+                  data={dadosGrafico}
+                  dataKey="total"
+                  nameKey="categoria"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={65}
+                  outerRadius={105}
+                  paddingAngle={3}
+                  label={({ categoria, percent }) =>
+                    `${categoria} ${(percent * 100).toFixed(1)}%`
+                  }
+                >
+
+                  {dadosGrafico.map((entrada, index) => (
+                    <Cell
+                      key={entrada.categoria}
+                      fill={
+                        CORES_GRAFICO[
+                          index % CORES_GRAFICO.length
+                        ]
+                      }
                     />
+                  ))}
 
-                    <span className="legend-name">{item.nome}</span>
+                </Pie>
 
-                    <strong>{formatarMoeda(item.valor)}</strong>
-                  </div>
-                ))}
-              </div>
-            </div>
+                <Tooltip
+                  formatter={(valor) => [
+                    formatarMoeda(valor, MOEDA_BASE),
+                    "Total"
+                  ]}
+                />
+
+                <Legend />
+
+              </PieChart>
+            </ResponsiveContainer>
+
           ) : (
             <p className="expenses-empty">
-              {carregando
-                ? "Carregando categorias..."
-                : "Nenhuma categoria com gastos registrados."}
+              Não existem despesas suficientes para gerar o gráfico.
             </p>
           )}
         </div>
 
-        <div className="dashboard-card">
-          <div className="card-header">
-            <div>
-              <h3>Despesas recentes</h3>
-              <p>Últimos registros adicionados</p>
-            </div>
-          </div>
+        {/* Tabela de despesas */}
+        <div className="expenses-table-container">
 
-          <div className="recent-expenses">
-            {carregando ? (
-              <p className="expenses-empty">Carregando despesas...</p>
-            ) : despesasRecentes.length > 0 ? (
-              despesasRecentes.map((despesa) => (
-                <div className="expense-item" key={despesa.id}>
-                  <div className="expense-info">
-                    <strong>{despesa.descricao}</strong>
-                    <span>
-                      {mapaCategorias[despesa.categoria_id] ||
-                        `Categoria #${despesa.categoria_id}`}{" "}
-                      · {formatarData(despesa.data)}
-                    </span>
-                  </div>
+          <table className="expenses-table">
 
-                  <strong className="expense-value">
-                    {formatarMoeda(despesa.valor, despesa.moeda)}
-                  </strong>
-                </div>
-              ))
-            ) : (
-              <p className="expenses-empty">
-                Nenhuma despesa cadastrada ainda.
-              </p>
-            )}
-          </div>
+            <thead>
+              <tr>
+                <th>Descrição</th>
+                <th>Categoria</th>
+                <th>Data</th>
+                <th>Valor</th>
+              </tr>
+            </thead>
+
+            <tbody>
+
+              {carregando ? (
+
+                <tr>
+                  <td colSpan="4" className="expenses-empty">
+                    Carregando despesas...
+                  </td>
+                </tr>
+
+              ) : despesasFiltradas.length > 0 ? (
+
+                despesasFiltradas.map((despesa, index) => (
+                  <tr
+                    key={
+                      despesa.id ??
+                      `${despesa.descricao}-${index}`
+                    }
+                  >
+
+                    <td className="expense-description">
+                      {despesa.descricao}
+                    </td>
+
+                    <td>
+                      <span className="expense-category">
+                        <Tag
+                          size={13}
+                          style={{ marginRight: "4px" }}
+                        />
+
+                        {obterNomeCategoria(despesa.categoria_id)}
+                      </span>
+                    </td>
+
+                    <td>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                        }}
+                      >
+                        <Calendar size={13} />
+                        {formatarData(despesa.data)}
+                      </span>
+                    </td>
+
+                    <td className="expense-value">
+                      {formatarMoeda(
+                        despesa.valor,
+                        despesa.moeda
+                      )}
+                    </td>
+
+                  </tr>
+                ))
+
+              ) : (
+
+                <tr>
+                  <td colSpan="4" className="expenses-empty">
+                    Nenhuma despesa encontrada para {nomeCategoriaAtiva}.
+                  </td>
+                </tr>
+
+              )}
+
+            </tbody>
+
+          </table>
+
         </div>
+
       </section>
+
     </div>
   );
 }

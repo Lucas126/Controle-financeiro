@@ -41,3 +41,21 @@ export async function uploadFotoUsuario(usuarioId, arquivo) {
   });
   return data;
 }
+
+export async function autenticarUsuario({ email, senha }) {
+  const { data } = await api.post("/usuarios/login", {
+    email: email.trim().toLowerCase(),
+    senha,
+  });
+  return data;
+}
+
+export async function deletarUsuario(usuarioId) {
+  await api.delete(`/usuarios/${usuarioId}`);
+}
+
+
+export async function atualizarUsuario(usuarioId, dados) {
+  const resposta = await api.put(`/usuarios/${usuarioId}`, dados);
+  return resposta.data;
+}

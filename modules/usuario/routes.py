@@ -1,10 +1,19 @@
 from typing import List
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile, status
 from sqlmodel import Session
 
 from database import get_session
-from modules.usuario.schemas import UsuarioCreate, UsuarioRead, UsuarioTotalGasto
+from modules.usuario import service
+from modules.usuario.schemas import (
+    UsuarioCreate,
+    UsuarioLogin,
+    UsuarioRead,
+    UsuarioTotalGasto,
+    UsuarioUpdate,
+)
 from modules.usuario.service import (
+    atualizar_usuario,
+    autenticar_usuario,
     buscar_usuario,
     criar_usuario,
     listar_resumo_gastos_usuarios,
@@ -16,7 +25,12 @@ from modules.usuario.service import (
 router = APIRouter(prefix="/usuarios", tags=["Usuários"])
 
 
-@router.post("/", response_model=UsuarioRead, status_code=201)
+@router.post("/login", response_model=UsuarioRead)
+def rota_login_usuario(dados: UsuarioLogin, session: Session = Depends(get_session)):
+    return autenticar_usuario(session, dados)
+
+
+@router.post("/", response_model=UsuarioRead, status_code=status.HTTP_201_CREATED)
 def rota_criar_usuario(dados: UsuarioCreate, session: Session = Depends(get_session)):
     return criar_usuario(session, dados)
 
@@ -43,6 +57,15 @@ def rota_total_gasto_usuario(
     return obter_total_gasto_usuario(session, usuario_id)
 
 
+@router.put("/{usuario_id}", response_model=UsuarioRead)
+def rota_atualizar_usuario(
+    usuario_id: int,
+    dados: UsuarioUpdate,
+    session: Session = Depends(get_session),
+):
+    return atualizar_usuario(session, usuario_id, dados)
+
+
 @router.post("/{usuario_id}/foto", response_model=UsuarioRead)
 async def rota_upload_foto(
     usuario_id: int,
@@ -50,3 +73,8 @@ async def rota_upload_foto(
     session: Session = Depends(get_session),
 ):
     return await salvar_foto_usuario(session, usuario_id, arquivo)
+
+
+@router.delete("/{usuario_id}", status_code=status.HTTP_204_NO_CONTENT)
+def excluir_usuario(usuario_id: int, session: Session = Depends(get_session)):
+    service.deletar_usuario(session, usuario_id)

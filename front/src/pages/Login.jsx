@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Wallet } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
-import { listarUsuarios } from "../services/usuarioService";
+import { autenticarUsuario } from "../services/usuarioService";
 
 function Login() {
   const navigate = useNavigate();
@@ -20,32 +20,25 @@ function Login() {
 
     const emailNormalizado = email.trim().toLowerCase();
 
-    if (!emailNormalizado || !senha.trim()) {
+    if (!emailNormalizado || !senha) {
       setErro("Preencha e-mail e senha.");
       return;
     }
 
     setEnviando(true);
     try {
-      const usuarios = await listarUsuarios();
-      const usuarioEncontrado = usuarios.find(
-        (u) => u.email.toLowerCase() === emailNormalizado
-      );
+      const usuarioAutenticado = await autenticarUsuario({
+        email: emailNormalizado,
+        senha,
+      });
 
-      if (!usuarioEncontrado) {
-        setErro(
-          "Usuário não encontrado. Crie uma conta ou cadastre em Usuários."
-        );
-        return;
-      }
-
-      login(usuarioEncontrado);
+      login(usuarioAutenticado);
       navigate("/", { replace: true });
     } catch (err) {
       const mensagemApi =
         err?.response?.data?.detail ||
         err?.message ||
-        "Erro ao conectar com o servidor.";
+        "E-mail ou senha inválidos.";
       setErro(mensagemApi);
     } finally {
       setEnviando(false);
@@ -71,7 +64,7 @@ function Login() {
 
         {erro && <div className="currency-error">{erro}</div>}
 
-        <form onSubmit={handleLogin} className="auth-form">
+        <form onSubmit={handleLogin} className="auth-form" noValidate>
           <div className="auth-field">
             <label htmlFor="email">E-mail</label>
             <input

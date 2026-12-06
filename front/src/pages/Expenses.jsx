@@ -13,18 +13,20 @@ import {
   atualizarDespesa,
   criarDespesa,
   excluirDespesaApi,
+  excluirTodasDespesasApi,
   listarDespesas,
 } from "../services/despesaService";
 import {
   criarCategoria,
   listarCategorias,
 } from "../services/categoriaService";
-import { listarUsuarios } from "../services/usuarioService";
+import { converterMoeda } from "../services/cambioService";
+
+const MOEDA_BASE = "BRL";
 
 const formularioInicial = {
   descricao: "",
   categoria_id: "",
-  usuario_id: "",
   valor: "",
   moeda: "BRL",
   data: "",
@@ -49,16 +51,50 @@ function formatarData(data) {
   return `${dia}/${mes}/${ano}`;
 }
 
+function extrairNumeroConvertido(resposta, valorFallback) {
+  if (typeof resposta === "number" && Number.isFinite(resposta)) {
+    return resposta;
+  }
+  if (resposta && typeof resposta === "object") {
+    const candidatos = [
+      resposta.valorConvertido,
+      resposta.valor_convertido,
+      resposta.converted,
+      resposta.result,
+      resposta.amount,
+      resposta.valor,
+    ];
+    for (const c of candidatos) {
+      const n = Number(c);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return valorFallback;
+}
+
+function extrairTaxaUnitaria(resposta) {
+  if (!resposta || typeof resposta !== "object") return null;
+  const candidatos = [resposta.taxa, resposta.rate, resposta.cotacao];
+  for (const c of candidatos) {
+    const n = Number(c);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
 function Expenses() {
   const { user } = useAuth();
+  const usuarioId = user?.id ? Number(user.id) : null;
 
   const [despesas, setDespesas] = useState([]);
   const [categorias, setCategorias] = useState([]);
-  const [usuarios, setUsuarios] = useState([]);
   const [busca, setBusca] = useState("");
   const [carregando, setCarregando] = useState(true);
+  const [calculandoTotal, setCalculandoTotal] = useState(false);
+  const [totalDespesasBRL, setTotalDespesasBRL] = useState(0);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
+  const [excluindoTodas, setExcluindoTodas] = useState(false);
 
   const [modalAberto, setModalAberto] = useState(false);
   const [despesaEditando, setDespesaEditando] = useState(null);
@@ -67,19 +103,16 @@ function Expenses() {
   const [novaCategoriaNome, setNovaCategoriaNome] = useState("");
   const [criandoCategoria, setCriandoCategoria] = useState(false);
 
-  async function carregarTudo() {
+  async function carregarTudo(idUsuario) {
     setCarregando(true);
     setErro("");
     try {
-      const [listaDespesas, listaCategorias, listaUsuarios] =
-        await Promise.all([
-          listarDespesas(),
-          listarCategorias(),
-          listarUsuarios(),
-        ]);
-      setDespesas(listaDespesas);
-      setCategorias(listaCategorias);
-      setUsuarios(listaUsuarios);
+      const [listaDespesas, listaCategorias] = await Promise.all([
+        listarDespesas(idUsuario),
+        listarCategorias(),
+      ]);
+      setDespesas(Array.isArray(listaDespesas) ? listaDespesas : []);
+      setCategorias(Array.isArray(listaCategorias) ? listaCategorias : []);
     } catch (err) {
       const msg =
         err?.response?.data?.detail ||
@@ -92,37 +125,98 @@ function Expenses() {
   }
 
   useEffect(() => {
-    carregarTudo();
-  }, []);
+    carregarTudo(usuarioId);
+  }, [usuarioId]);
+
+  useEffect(() => {
+    let ativo = true;
+
+    async function calcularTotalEmBRL() {
+      if (!Array.isArray(despesas) || despesas.length === 0) {
+        if (ativo) {
+          setTotalDespesasBRL(0);
+          setCalculandoTotal(false);
+        }
+        return;
+      }
+
+      if (ativo) setCalculandoTotal(true);
+
+      const cacheTaxas = new Map();
+
+      const valoresEmBRL = await Promise.all(
+        despesas.map(async (despesa) => {
+          const valor = Number(despesa.valor || 0);
+          const moedaOrigem = String(despesa.moeda || MOEDA_BASE).toUpperCase();
+
+          if (!Number.isFinite(valor) || valor === 0) return 0;
+          if (moedaOrigem === MOEDA_BASE) return valor;
+
+          const chaveCache = `${moedaOrigem}_${MOEDA_BASE}`;
+
+          try {
+            let taxa = cacheTaxas.get(chaveCache);
+
+            if (taxa === undefined) {
+              const cotacaoUnitaria = await converterMoeda(
+                1,
+                moedaOrigem,
+                MOEDA_BASE
+              );
+              taxa = extrairTaxaUnitaria(cotacaoUnitaria);
+              if (taxa) {
+                cacheTaxas.set(chaveCache, taxa);
+              }
+            }
+
+            if (taxa) {
+              return valor * taxa;
+            }
+
+            const convertido = await converterMoeda(
+              valor,
+              moedaOrigem,
+              MOEDA_BASE
+            );
+            return extrairNumeroConvertido(convertido, valor);
+          } catch {
+            return valor;
+          }
+        })
+      );
+
+      if (ativo) {
+        const soma = valoresEmBRL.reduce(
+          (acc, atual) => acc + Number(atual || 0),
+          0
+        );
+        setTotalDespesasBRL(soma);
+        setCalculandoTotal(false);
+      }
+    }
+
+    calcularTotalEmBRL();
+
+    return () => {
+      ativo = false;
+    };
+  }, [despesas]);
 
   const mapaCategorias = Object.fromEntries(
-    categorias.map((c) => [c.id, c.nome])
-  );
-  const mapaUsuarios = Object.fromEntries(
-    usuarios.map((u) => [u.id, u.nome])
+    categorias.map((c) => [String(c.id), c.nome])
   );
 
   const despesasFiltradas = despesas.filter((despesa) => {
-    const nomeCat = (mapaCategorias[despesa.categoria_id] || "").toLowerCase();
-    const nomeUsr = (mapaUsuarios[despesa.usuario_id] || "").toLowerCase();
+    const nomeCat = (
+      mapaCategorias[String(despesa.categoria_id)] || ""
+    ).toLowerCase();
     const termo = busca.toLowerCase();
     return (
-      despesa.descricao.toLowerCase().includes(termo) ||
-      nomeCat.includes(termo) ||
-      nomeUsr.includes(termo)
+      String(despesa.descricao || "")
+        .toLowerCase()
+        .includes(termo) || nomeCat.includes(termo)
     );
   });
-
-  const totalDespesas = despesas.reduce(
-    (total, despesa) => total + Number(despesa.valor || 0),
-    0
-  );
-
-  function obterUsuarioPadraoId() {
-    if (user?.id) return String(user.id);
-    if (usuarios.length > 0) return String(usuarios[0].id);
-    return "";
-  }
 
   function obterCategoriaPadraoId() {
     if (categorias.length > 0) return String(categorias[0].id);
@@ -142,7 +236,6 @@ function Expenses() {
     setFormulario({
       ...formularioInicial,
       categoria_id: obterCategoriaPadraoId(),
-      usuario_id: obterUsuarioPadraoId(),
     });
     setModalAberto(true);
   }
@@ -153,7 +246,6 @@ function Expenses() {
     setFormulario({
       descricao: despesa.descricao,
       categoria_id: String(despesa.categoria_id),
-      usuario_id: String(despesa.usuario_id),
       valor: String(despesa.valor),
       moeda: despesa.moeda || "BRL",
       data: despesa.data,
@@ -201,7 +293,6 @@ function Expenses() {
     const descricao = formulario.descricao.trim();
     const valor = Number(formulario.valor);
     const categoriaId = Number(formulario.categoria_id);
-    const usuarioId = Number(formulario.usuario_id);
 
     if (!descricao || !Number.isFinite(valor) || valor <= 0) {
       window.alert("Informe uma descrição e um valor válido.");
@@ -213,18 +304,13 @@ function Expenses() {
       return;
     }
 
-    if (!usuarioId) {
-      window.alert("Selecione um usuário.");
-      return;
-    }
-
     const payload = {
       descricao,
       valor,
       moeda: formulario.moeda || "BRL",
       data: formulario.data,
-      usuario_id: usuarioId,
       categoria_id: categoriaId,
+      ...(usuarioId ? { usuario_id: usuarioId } : {}),
     };
 
     setSalvando(true);
@@ -234,7 +320,7 @@ function Expenses() {
       } else {
         await criarDespesa(payload);
       }
-      await carregarTudo();
+      await carregarTudo(usuarioId);
       fecharModal();
     } catch (err) {
       const msg =
@@ -256,13 +342,37 @@ function Expenses() {
     setErro("");
     try {
       await excluirDespesaApi(id);
-      await carregarTudo();
+      await carregarTudo(usuarioId);
     } catch (err) {
       const msg =
         err?.response?.data?.detail ||
         err?.message ||
         "Erro ao excluir despesa.";
       setErro(msg);
+    }
+  }
+
+  async function excluirTodasDespesas() {
+    if (despesas.length === 0 || excluindoTodas) return;
+
+    const confirmar = window.confirm(
+      `Deseja realmente excluir TODAS as ${despesas.length} despesas? Essa ação não pode ser desfeita.`
+    );
+    if (!confirmar) return;
+
+    setExcluindoTodas(true);
+    setErro("");
+    try {
+      await excluirTodasDespesasApi(despesas);
+      await carregarTudo(usuarioId);
+    } catch (err) {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.message ||
+        "Erro ao excluir todas as despesas.";
+      setErro(msg);
+    } finally {
+      setExcluindoTodas(false);
     }
   }
 
@@ -283,8 +393,10 @@ function Expenses() {
         <div className="expenses-summary-divider" />
 
         <div>
-          <span>Valor total registrado</span>
-          <h2>{formatarMoeda(totalDespesas)}</h2>
+          <span>Valor total registrado (em BRL)</span>
+          <h2>
+            {calculandoTotal ? "..." : formatarMoeda(totalDespesasBRL, MOEDA_BASE)}
+          </h2>
         </div>
       </section>
 
@@ -295,21 +407,37 @@ function Expenses() {
             <p>Consulte e organize seus lançamentos financeiros.</p>
           </div>
 
-          <button
-            type="button"
-            className="expense-add-button"
-            onClick={abrirCadastro}
-          >
-            <Plus size={18} />
-            Nova despesa
-          </button>
+          <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+            {despesas.length > 0 && (
+              <button
+                type="button"
+                className="expense-cancel-button"
+                style={{ color: "#dc2626", borderColor: "#fecaca" }}
+                onClick={excluirTodasDespesas}
+                disabled={excluindoTodas || carregando}
+              >
+                <Trash2 size={18} />
+                {excluindoTodas ? "Apagando..." : "Apagar todas"}
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="expense-add-button"
+              onClick={abrirCadastro}
+              disabled={excluindoTodas}
+            >
+              <Plus size={18} />
+              Nova despesa
+            </button>
+          </div>
         </div>
 
         <div className="expenses-search">
           <Search size={18} />
           <input
             type="text"
-            placeholder="Buscar por descrição, categoria ou usuário..."
+            placeholder="Buscar por descrição ou categoria..."
             value={busca}
             onChange={(evento) => setBusca(evento.target.value)}
           />
@@ -321,7 +449,6 @@ function Expenses() {
               <tr>
                 <th>Descrição</th>
                 <th>Categoria</th>
-                <th>Usuário</th>
                 <th>Data</th>
                 <th>Valor</th>
                 <th>Ações</th>
@@ -331,7 +458,7 @@ function Expenses() {
             <tbody>
               {carregando ? (
                 <tr>
-                  <td colSpan="6" className="expenses-empty">
+                  <td colSpan="5" className="expenses-empty">
                     Carregando despesas...
                   </td>
                 </tr>
@@ -344,14 +471,9 @@ function Expenses() {
 
                     <td>
                       <span className="expense-category">
-                        {mapaCategorias[despesa.categoria_id] ||
+                        {mapaCategorias[String(despesa.categoria_id)] ||
                           `Categoria #${despesa.categoria_id}`}
                       </span>
-                    </td>
-
-                    <td>
-                      {mapaUsuarios[despesa.usuario_id] ||
-                        `Usuário #${despesa.usuario_id}`}
                     </td>
 
                     <td>{formatarData(despesa.data)}</td>
@@ -387,7 +509,7 @@ function Expenses() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="6" className="expenses-empty">
+                  <td colSpan="5" className="expenses-empty">
                     Nenhuma despesa encontrada.
                   </td>
                 </tr>
@@ -410,7 +532,7 @@ function Expenses() {
                     ? "Editar despesa"
                     : "Nova despesa"}
                 </h2>
-                <p>Lançamento único vinculado a usuário e categoria.</p>
+                <p>Preencha os dados da despesa e escolha uma categoria.</p>
               </div>
 
               <button
@@ -438,47 +560,27 @@ function Expenses() {
                 />
               </div>
 
-              <div className="expense-form-row">
-                <div className="expense-form-group">
-                  <label htmlFor="categoria_id">Categoria</label>
-                  <select
-                    id="categoria_id"
-                    name="categoria_id"
-                    value={formulario.categoria_id}
-                    onChange={atualizarFormulario}
-                    required
-                  >
-                    <option value="">Selecione uma categoria</option>
-                    {categorias.map((categoria) => (
-                      <option key={categoria.id} value={categoria.id}>
-                        {categoria.nome}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="expense-form-group">
-                  <label htmlFor="usuario_id">Usuário</label>
-                  <select
-                    id="usuario_id"
-                    name="usuario_id"
-                    value={formulario.usuario_id}
-                    onChange={atualizarFormulario}
-                    required
-                  >
-                    <option value="">Selecione um usuário</option>
-                    {usuarios.map((usuario) => (
-                      <option key={usuario.id} value={usuario.id}>
-                        {usuario.nome}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="expense-form-group">
+                <label htmlFor="categoria_id">Categoria</label>
+                <select
+                  id="categoria_id"
+                  name="categoria_id"
+                  value={formulario.categoria_id}
+                  onChange={atualizarFormulario}
+                  required
+                >
+                  <option value="">Selecione uma categoria</option>
+                  {categorias.map((categoria) => (
+                    <option key={categoria.id} value={categoria.id}>
+                      {categoria.nome}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="expense-form-group">
                 <label htmlFor="novaCategoria">
-                  Nova categoria compartilhada (opcional)
+                  Adicionar nova categoria (opcional)
                 </label>
                 <div style={{ display: "flex", gap: "8px" }}>
                   <input

@@ -4,8 +4,20 @@ import { Wallet } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { criarUsuario } from "../services/usuarioService";
 
+function extrairMensagemErro(err, fallback) {
+  const detalhe = err?.response?.data?.detail;
+  if (Array.isArray(detalhe)) {
+    return detalhe[0]?.msg || fallback;
+  }
+  if (typeof detalhe === "string" && detalhe.trim()) {
+    return detalhe;
+  }
+  return err?.message || fallback;
+}
+
 function Register() {
   const navigate = useNavigate();
+  const { login } = useAuth();
 
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
@@ -13,8 +25,6 @@ function Register() {
   const [confirmarSenha, setConfirmarSenha] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
-
-  const { login } = useAuth();
 
   async function handleRegister(event) {
     event.preventDefault();
@@ -25,6 +35,11 @@ function Register() {
 
     if (!nomeLimpo || !emailLimpo) {
       setErro("Preencha nome e e-mail.");
+      return;
+    }
+
+    if (!emailLimpo.includes("@") || !emailLimpo.includes(".")) {
+      setErro("Informe um e-mail válido.");
       return;
     }
 
@@ -46,14 +61,15 @@ function Register() {
         senha,
       });
 
+      if (!usuarioCriado) {
+        setErro("Resposta inválida do servidor ao criar conta.");
+        return;
+      }
+
       login(usuarioCriado);
-      navigate("/");
+      navigate("/", { replace: true });
     } catch (err) {
-      const mensagemApi =
-        err?.response?.data?.detail ||
-        err?.message ||
-        "Não foi possível criar a conta.";
-      setErro(mensagemApi);
+      setErro(extrairMensagemErro(err, "Não foi possível criar a conta."));
     } finally {
       setEnviando(false);
     }
@@ -87,6 +103,7 @@ function Register() {
               placeholder="Seu nome"
               value={nome}
               onChange={(e) => setNome(e.target.value)}
+              maxLength={100}
               required
             />
           </div>

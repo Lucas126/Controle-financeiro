@@ -1,63 +1,97 @@
-from datetime import datetime, timezone
 import hashlib
-import os
+from pathlib import Path
 from typing import List
-import uuid
-from fastapi import HTTPException, UploadFile
-from sqlalchemy.exc import IntegrityError
+from uuid import uuid4
+
+from fastapi import HTTPException, UploadFile, status
 from sqlmodel import Session, select
 
-from modules.despesa.models import Despesa
-from modules.usuario.constants import (
-    AVATAR_DIR,
-    BASE_DIR,
-    TAMANHO_MAX_BYTES,
-    TIPOS_PERMITIDOS,
-)
 from modules.usuario.models import Usuario
-from modules.usuario.schemas import UsuarioCreate, UsuarioTotalGasto
+from modules.usuario.schemas import (
+    UsuarioCreate,
+    UsuarioLogin,
+    UsuarioTotalGasto,
+    UsuarioUpdate,
+)
+
+UPLOAD_DIR = Path("uploads/usuarios")
+EXTENSOES_PERMITIDAS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
-def _gerar_hash_senha(senha: str) -> str:
-    salt = os.urandom(16).hex()
-    dk = hashlib.pbkdf2_hmac(
-        "sha256", senha.encode("utf-8"), salt.encode("utf-8"), 100_000
-    )
-    return f"{salt}${dk.hex()}"
+def gerar_hash_senha(senha: str) -> str:
+    return hashlib.sha256(senha.encode("utf-8")).hexdigest()
 
 
-def _calcular_total_usuario(session: Session, usuario_id: int) -> tuple[float, int]:
-    despesas = session.exec(
-        select(Despesa).where(Despesa.usuario_id == usuario_id)
-    ).all()
-    total = round(sum(item.valor for item in despesas), 2)
-    return total, len(despesas)
+def verificar_senha(senha_plana: str, senha_hash: str) -> bool:
+    if not senha_hash:
+        return False
+    return gerar_hash_senha(senha_plana) == senha_hash
 
 
 def criar_usuario(session: Session, dados: UsuarioCreate) -> Usuario:
-    existente = session.exec(
-        select(Usuario).where(Usuario.email == dados.email)
+    email_normalizado = dados.email.strip().lower()
+
+    usuario_existente = session.exec(
+        select(Usuario).where(Usuario.email == email_normalizado)
     ).first()
-    if existente:
+    if usuario_existente:
         raise HTTPException(
-            status_code=400, detail="Já existe um usuário com este e-mail"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Já existe um usuário cadastrado com este e-mail.",
         )
 
     usuario = Usuario(
-        nome=dados.nome,
-        email=dados.email,
-        senha_hash=_gerar_hash_senha(dados.senha),
-        foto_url=dados.foto_url,
+        nome=dados.nome.strip(),
+        email=email_normalizado,
+        senha_hash=gerar_hash_senha(dados.senha),
     )
-    try:
-        session.add(usuario)
-        session.commit()
-        session.refresh(usuario)
-    except IntegrityError:
-        session.rollback()
+
+    session.add(usuario)
+    session.commit()
+    session.refresh(usuario)
+    return usuario
+
+
+def autenticar_usuario(session: Session, dados: UsuarioLogin) -> Usuario:
+    email_normalizado = dados.email.strip().lower()
+
+    usuario = session.exec(
+        select(Usuario).where(Usuario.email == email_normalizado)
+    ).first()
+
+    if not usuario or not verificar_senha(dados.senha, usuario.senha_hash):
         raise HTTPException(
-            status_code=400, detail="Já existe um usuário com este e-mail"
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="E-mail ou senha inválidos.",
         )
+
+    return usuario
+
+
+def criar_ou_autenticar_usuario(session: Session, dados: UsuarioCreate) -> Usuario:
+    email_normalizado = dados.email.strip().lower()
+
+    usuario_existente = session.exec(
+        select(Usuario).where(Usuario.email == email_normalizado)
+    ).first()
+
+    if usuario_existente:
+        if not verificar_senha(dados.senha, usuario_existente.senha_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="E-mail ou senha inválidos.",
+            )
+        return usuario_existente
+
+    usuario = Usuario(
+        nome=dados.nome.strip(),
+        email=email_normalizado,
+        senha_hash=gerar_hash_senha(dados.senha),
+    )
+
+    session.add(usuario)
+    session.commit()
+    session.refresh(usuario)
     return usuario
 
 
@@ -68,37 +102,75 @@ def listar_usuarios(session: Session) -> List[Usuario]:
 def buscar_usuario(session: Session, usuario_id: int) -> Usuario:
     usuario = session.get(Usuario, usuario_id)
     if not usuario:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
     return usuario
 
 
 def obter_total_gasto_usuario(session: Session, usuario_id: int) -> UsuarioTotalGasto:
     usuario = buscar_usuario(session, usuario_id)
-    total, qtd = _calcular_total_usuario(session, usuario.id)
+
+    despesas = getattr(usuario, "despesas", []) or []
+    total_gasto = float(sum(getattr(item, "valor", 0) or 0 for item in despesas))
+
     return UsuarioTotalGasto(
         usuario_id=usuario.id,
         nome=usuario.nome,
         email=usuario.email,
-        total_gasto=total,
-        quantidade_despesas=qtd,
+        total_gasto=total_gasto,
+        quantidade_despesas=len(despesas),
     )
 
 
 def listar_resumo_gastos_usuarios(session: Session) -> List[UsuarioTotalGasto]:
     usuarios = listar_usuarios(session)
-    resumo: List[UsuarioTotalGasto] = []
-    for usuario in usuarios:
-        total, qtd = _calcular_total_usuario(session, usuario.id)
-        resumo.append(
-            UsuarioTotalGasto(
-                usuario_id=usuario.id,
-                nome=usuario.nome,
-                email=usuario.email,
-                total_gasto=total,
-                quantidade_despesas=qtd,
+    return [obter_total_gasto_usuario(session, usuario.id) for usuario in usuarios]
+
+
+def atualizar_usuario(
+    session: Session, usuario_id: int, dados: UsuarioUpdate
+) -> Usuario:
+    usuario = buscar_usuario(session, usuario_id)
+
+    if dados.email is not None:
+        email_normalizado = dados.email.strip().lower()
+        outro_usuario = session.exec(
+            select(Usuario).where(
+                Usuario.email == email_normalizado, Usuario.id != usuario_id
             )
-        )
-    return resumo
+        ).first()
+        if outro_usuario:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Já existe um usuário cadastrado com este e-mail.",
+            )
+        usuario.email = email_normalizado
+
+    if dados.nome is not None:
+        nome_limpo = dados.nome.strip()
+        if not nome_limpo:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="O nome de usuário não pode ficar em branco.",
+            )
+        usuario.nome = nome_limpo
+
+    if dados.senha is not None:
+        if not dados.senha_atual or not verificar_senha(
+            dados.senha_atual, usuario.senha_hash
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Senha atual incorreta.",
+            )
+        usuario.senha_hash = gerar_hash_senha(dados.senha)
+
+    session.add(usuario)
+    session.commit()
+    session.refresh(usuario)
+    return usuario
 
 
 async def salvar_foto_usuario(
@@ -106,33 +178,28 @@ async def salvar_foto_usuario(
 ) -> Usuario:
     usuario = buscar_usuario(session, usuario_id)
 
-    if arquivo.content_type not in TIPOS_PERMITIDOS:
+    extensao = Path(arquivo.filename or "").suffix.lower()
+    if extensao not in EXTENSOES_PERMITIDAS:
         raise HTTPException(
-            status_code=400,
-            detail="Formato inválido. Envie uma imagem JPG, PNG ou WEBP.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Formato de imagem inválido. Use JPG, JPEG, PNG ou WEBP.",
         )
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    nome_arquivo = f"{usuario_id}_{uuid4().hex}{extensao}"
+    caminho_arquivo = UPLOAD_DIR / nome_arquivo
 
     conteudo = await arquivo.read()
-    if len(conteudo) > TAMANHO_MAX_BYTES:
-        raise HTTPException(
-            status_code=400, detail="A imagem deve ter no máximo 2 MB."
-        )
+    caminho_arquivo.write_bytes(conteudo)
 
-    AVATAR_DIR.mkdir(parents=True, exist_ok=True)
-
-    if usuario.foto_url:
-        caminho_antigo = BASE_DIR / usuario.foto_url.lstrip("/")
-        if caminho_antigo.exists():
-            caminho_antigo.unlink()
-
-    extensao = TIPOS_PERMITIDOS[arquivo.content_type]
-    nome_arquivo = f"{uuid.uuid4().hex}{extensao}"
-    caminho_destino = AVATAR_DIR / nome_arquivo
-    caminho_destino.write_bytes(conteudo)
-
-    usuario.foto_url = f"/uploads/avatars/{nome_arquivo}"
-    usuario.updated_at = datetime.now(timezone.utc)
+    usuario.foto_url = f"/uploads/usuarios/{nome_arquivo}"
     session.add(usuario)
     session.commit()
     session.refresh(usuario)
     return usuario
+
+
+def deletar_usuario(session: Session, usuario_id: int) -> None:
+    usuario = buscar_usuario(session, usuario_id)
+    session.delete(usuario)
+    session.commit()

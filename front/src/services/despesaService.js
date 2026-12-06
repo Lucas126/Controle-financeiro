@@ -44,3 +44,14 @@ export async function excluirDespesaApi(despesaId) {
   const { data } = await api.delete(`/despesas/${despesaId}`);
   return data;
 }
+
+export async function excluirTodasDespesasApi(despesas) {
+  const resultados = await Promise.allSettled(
+    despesas.map((despesa) => excluirDespesaApi(despesa.id))
+  );
+
+  const falhas = resultados.filter((r) => r.status === "rejected");
+  if (falhas.length > 0) {
+    throw new Error(`Não foi possível excluir ${falhas.length} despesa(s).`);
+  }
+}

@@ -22,8 +22,8 @@ const pageInfo = {
     subtitle: "Gerencie e organize suas despesas",
   },
   "/usuarios": {
-    title: "Usuários",
-    subtitle: "Gerencie as contas do sistema",
+    title: "Meu perfil",
+    subtitle: "Informações da sua conta",
   },
   "/conversor": {
     title: "Conversor de moedas",
