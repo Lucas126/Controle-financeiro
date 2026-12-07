@@ -1,7 +1,5 @@
 import hashlib
-from pathlib import Path
 from typing import List
-from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlmodel import Session, select
